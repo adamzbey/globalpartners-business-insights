@@ -6,6 +6,9 @@ Description: >
   Redshift Serverless warehouse, and the Streamlit dashboard on ECS Express Mode.
 
 Parameters:
+  RouteTableId:
+    Type: String
+    Description: Main route table of the VPC, for the private S3 endpoint (02_deploy_stack.sh looks it up)
   ProjectName:      { Type: String, Default: gp-insights }
   VpcId:            { Type: "AWS::EC2::VPC::Id", Description: "Use your default VPC" }
   SubnetIds:        { Type: "List<AWS::EC2::Subnet::Id>", Description: "Pick 3 subnets in different AZs (Redshift Serverless needs 3)" }
@@ -77,7 +80,7 @@ Resources:
       VpcId: !Ref VpcId
       ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
       VpcEndpointType: Gateway
-      RouteTableIds: [ !GetAtt RouteTableLookup.RouteTableId ]
+      RouteTableIds: [ !Ref RouteTableId ]
 
   # Glue jobs that talk to SQL Server run inside the VPC with no internet route, so they
   # reach Glue, Secrets Manager and CloudWatch Logs through private endpoints.
@@ -96,41 +99,6 @@ Resources:
   LogsEndpoint:
     Type: AWS::EC2::VPCEndpoint
     Properties: { VpcId: !Ref VpcId, VpcEndpointType: Interface, PrivateDnsEnabled: true, ServiceName: !Sub "com.amazonaws.${AWS::Region}.logs", SubnetIds: [!Select [0, !Ref SubnetIds]], SecurityGroupIds: [!Ref EndpointSG] }
-
-  # Small helper: finds the main route table of the VPC for the S3 endpoint
-  RouteTableLookupRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
-      ManagedPolicyArns: [ "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" ]
-      Policies:
-        - PolicyName: describe
-          PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Action: "ec2:DescribeRouteTables", Resource: "*" }] }
-  RouteTableLookupFn:
-    Type: AWS::Lambda::Function
-    Properties:
-      Runtime: python3.12
-      Handler: index.handler
-      Role: !GetAtt RouteTableLookupRole.Arn
-      Timeout: 30
-      Code:
-        ZipFile: |
-          import boto3, cfnresponse
-          def handler(e, c):
-              try:
-                  if e["RequestType"] == "Delete":
-                      return cfnresponse.send(e, c, cfnresponse.SUCCESS, {})
-                  rts = boto3.client("ec2").describe_route_tables(Filters=[
-                      {"Name": "vpc-id", "Values": [e["ResourceProperties"]["VpcId"]]},
-                      {"Name": "association.main", "Values": ["true"]}])["RouteTables"]
-                  cfnresponse.send(e, c, cfnresponse.SUCCESS, {"RouteTableId": rts[0]["RouteTableId"]})
-              except Exception as ex:
-                  cfnresponse.send(e, c, cfnresponse.FAILED, {"Error": str(ex)})
-  RouteTableLookup:
-    Type: Custom::RouteTableLookup
-    Properties: { ServiceToken: !GetAtt RouteTableLookupFn.Arn, VpcId: !Ref VpcId }
 
   # ---------------------------------------------------------------- source: SQL Server Express (free edition, no license)
   SqlServerSubnets:

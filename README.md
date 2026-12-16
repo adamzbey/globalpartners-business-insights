@@ -50,7 +50,7 @@ DATA_SOURCE=local streamlit run dashboard/app.py   # Windows PowerShell: $env:DA
 **1. Push the repo to GitHub.** CI runs on its own with every push.
 
 **2. Set up GitHub to AWS access (one time).** In IAM, create an OIDC identity provider for `token.actions.githubusercontent.com`. Then create a role that trusts it for your repo, with permissions to deploy CloudFormation, IAM, S3, Glue, ECR, ECS, RDS, Redshift Serverless, Step Functions, Scheduler, SNS and KMS.
-Add these repo **secrets**: `AWS_DEPLOY_ROLE_ARN`, `ALERT_EMAIL`, `VPC_ID`, `SUBNET_IDS` (3 subnets, comma-separated), `GLUE_SUBNET_AZ` (the AZ of the first subnet), and `MY_IP_CIDR` (your IP as `x.x.x.x/32`).
+Add these repo **secrets**: `AWS_DEPLOY_ROLE_ARN`, `ALERT_EMAIL`, `VPC_ID`, `SUBNET_IDS` (3 subnets, comma-separated), `GLUE_SUBNET_AZ` (the AZ of the first subnet), `ROUTE_TABLE_ID` (the VPC main route table), and `MY_IP_CIDR` (your IP as `x.x.x.x/32`).
 Add this repo **variable**: `AWS_REGION`.
 
 **3. Deploy.** Merge to `main`, or go to **Actions → Deploy → Run workflow**. The workflow uploads the code, builds the dashboard image and deploys the stack (about 20 minutes the first time).
