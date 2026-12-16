@@ -37,14 +37,21 @@ url_db = f"{base};databaseName={db}{opts}"
 props = {"user": jc["user"], "password": jc["password"], "driver": "com.microsoft.sqlserver.jdbc.SQLServerDriver"}
 
 
-def run_sql(sql, url):
-    """Run one DDL statement through the JDBC driver Glue already has."""
+def run_sql(sql, url, timeout_s=300):
+    """Run one DDL statement through the JDBC driver Glue already has (with a timeout, so it can't hang)."""
     jvm = sc._jvm
-    conn = jvm.java.sql.DriverManager.getConnection(url, props["user"], props["password"])
+    t0 = datetime.now()
+    print(f"SQL> {sql}", flush=True)
+    jvm.java.sql.DriverManager.setLoginTimeout(30)
+    conn = jvm.java.sql.DriverManager.getConnection(url + ";loginTimeout=30;socketTimeout=600000", props["user"], props["password"])
     try:
-        conn.createStatement().execute(sql)
+        conn.setAutoCommit(True)
+        st = conn.createStatement()
+        st.setQueryTimeout(timeout_s)
+        st.execute(sql)
     finally:
         conn.close()
+    print(f"   done in {(datetime.now() - t0).total_seconds():.1f}s", flush=True)
 
 
 def counts():
@@ -67,13 +74,17 @@ if args["mode"] == "initial":
     for t, types in col_types.items():
         # multiLine: one item name contains a line break inside quotes (data finding #7)
         df = spark.read.options(header=True, multiLine=True, escape='"').csv(f"s3://{args['bucket']}/landing/{t}.csv")
+        print(f"loading dbo.{t} ...", flush=True)
         (df.write.mode("overwrite").option("createTableColumnTypes", types).option("batchsize", 5000)
            .jdbc(url_db, f"dbo.{t}", properties=props))
-    for sql in ["CREATE INDEX ix_items_order ON dbo.order_items (ORDER_ID)",
-                "CREATE INDEX ix_items_time ON dbo.order_items (CREATION_TIME_UTC)",
-                "CREATE INDEX ix_opts_order ON dbo.order_item_options (ORDER_ID)"]:
-        run_sql(sql, url_db)
-    counts()
+    counts()  # rows are in before the (optional) indexes
+    for sql in ["CREATE INDEX ix_items_order ON dbo.order_items (ORDER_ID) WITH (ONLINE = OFF, MAXDOP = 1)",
+                "CREATE INDEX ix_items_time ON dbo.order_items (CREATION_TIME_UTC) WITH (ONLINE = OFF, MAXDOP = 1)",
+                "CREATE INDEX ix_opts_order ON dbo.order_item_options (ORDER_ID) WITH (ONLINE = OFF, MAXDOP = 1)"]:
+        try:  # indexes only speed up the incremental reads; never fail the load over one
+            run_sql(sql, url_db)
+        except Exception as ex:
+            print(f"   index skipped: {str(ex)[:300]}", flush=True)
 
 elif args["mode"] == "new_orders":
     n = int(args["new_orders"])
