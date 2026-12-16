@@ -191,7 +191,7 @@ Resources:
               - { Effect: Allow, Action: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"], Resource: !GetAtt DataKey.Arn }
               - { Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !GetAtt SqlServer.MasterUserSecret.SecretArn }
               - Effect: Allow
-                Action: ["redshift-data:BatchExecuteStatement", "redshift-data:ExecuteStatement", "redshift-data:DescribeStatement"]
+                Action: ["redshift-data:BatchExecuteStatement", "redshift-data:ExecuteStatement", "redshift-data:DescribeStatement", "redshift-data:GetStatementResult"]
                 Resource: "*"
               - { Effect: Allow, Action: ["redshift-serverless:GetCredentials"], Resource: !GetAtt Workgroup.Workgroup.WorkgroupArn }
 
