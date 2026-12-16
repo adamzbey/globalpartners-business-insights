@@ -9,6 +9,11 @@ on:
     types: [completed]
   workflow_dispatch:
 
+# One deploy at a time: CloudFormation refuses an update while another is running.
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
 permissions:
   id-token: write
   contents: read
