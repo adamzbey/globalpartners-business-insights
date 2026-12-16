@@ -77,14 +77,9 @@ if args["mode"] == "initial":
         print(f"loading dbo.{t} ...", flush=True)
         (df.write.mode("overwrite").option("createTableColumnTypes", types).option("batchsize", 5000)
            .jdbc(url_db, f"dbo.{t}", properties=props))
-    counts()  # rows are in before the (optional) indexes
-    for sql in ["CREATE INDEX ix_items_order ON dbo.order_items (ORDER_ID) WITH (ONLINE = OFF, MAXDOP = 1)",
-                "CREATE INDEX ix_items_time ON dbo.order_items (CREATION_TIME_UTC) WITH (ONLINE = OFF, MAXDOP = 1)",
-                "CREATE INDEX ix_opts_order ON dbo.order_item_options (ORDER_ID) WITH (ONLINE = OFF, MAXDOP = 1)"]:
-        try:  # indexes only speed up the incremental reads; never fail the load over one
-            run_sql(sql, url_db)
-        except Exception as ex:
-            print(f"   index skipped: {str(ex)[:300]}", flush=True)
+    # No secondary indexes: at ~200k rows the incremental read is a quick scan, and CREATE INDEX
+    # over JDBC hung on the db.t3.micro Express instance in the live build. Add them in SSMS if the data grows.
+    counts()
 
 elif args["mode"] == "new_orders":
     n = int(args["new_orders"])
