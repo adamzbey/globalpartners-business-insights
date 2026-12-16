@@ -49,23 +49,13 @@ for tbl in FULL_REFRESH:
 
 # Snapshot: partition column as_of_date is in the S3 path, not the Parquet file,
 # so load into a staging table without it and add it back. The staging table is built
-# with CTAS from the column list (not LIKE), because LIKE copies the sort key and
-# Redshift refuses to drop a sort-key column.
-def query(sql):
-    rid = rs.execute_statement(WorkgroupName=args["workgroup"], Database=args["database"], Sql=sql)["Id"]
-    while rs.describe_statement(Id=rid)["Status"] not in ("FINISHED", "FAILED", "ABORTED"):
-        time.sleep(2)
-    return [[next(iter(v.values())) for v in r] for r in rs.get_statement_result(Id=rid)["Records"]]
-
-
-cols = ", ".join(r[0] for r in query(
-    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'gold' "
-    "AND table_name = 'agg_customer_snapshot' AND column_name <> 'as_of_date' ORDER BY ordinal_position"))
+# with CTAS, not LIKE: LIKE copies the sort key, and Redshift won't drop a sort-key column.
 run([
-    f"CREATE TEMP TABLE stg_snap AS SELECT {cols} FROM gold.agg_customer_snapshot WHERE 1 = 0;",
+    "CREATE TEMP TABLE stg_snap AS SELECT * FROM gold.agg_customer_snapshot WHERE 1 = 0;",
+    "ALTER TABLE stg_snap DROP COLUMN as_of_date;",
     f"COPY stg_snap FROM 's3://{b}/gold/agg_customer_snapshot/as_of_date={pdate}/' IAM_ROLE '{role}' FORMAT AS PARQUET;",
     f"DELETE FROM gold.agg_customer_snapshot WHERE as_of_date = '{pdate}';",
-    f"INSERT INTO gold.agg_customer_snapshot ({cols}, as_of_date) SELECT {cols}, '{pdate}'::date FROM stg_snap;",
+    f"INSERT INTO gold.agg_customer_snapshot SELECT s.*, '{pdate}'::date FROM stg_snap s;",
 ])
 print("loaded agg_customer_snapshot", pdate)
 
