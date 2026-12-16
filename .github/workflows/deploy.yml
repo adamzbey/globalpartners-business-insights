@@ -18,8 +18,22 @@ env:
   AWS_REGION: ${{ vars.AWS_REGION }}
 
 jobs:
+  # Skip (green) until scripts/06_github_cicd.sh has created the deploy role and the secret exists.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.c.outputs.ready }}
+    steps:
+      - id: c
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -n "$ROLE" ]; then echo "ready=true" >> $GITHUB_OUTPUT
+          else echo "ready=false" >> $GITHUB_OUTPUT; echo "::notice::AWS_DEPLOY_ROLE_ARN not set yet; run scripts/06_github_cicd.sh first. Skipping deploy."; fi
+
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    needs: check
+    if: ${{ needs.check.outputs.ready == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
