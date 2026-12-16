@@ -1,0 +1,433 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  GlobalPartners Business Insights - whole AWS stack in one template:
+  KMS-encrypted S3 data lake, SQL Server Express source (RDS, no license cost),
+  4 Glue jobs, Step Functions + daily schedule with retries and email alerts,
+  Redshift Serverless warehouse, and the Streamlit dashboard on ECS Express Mode.
+
+Parameters:
+  ProjectName:      { Type: String, Default: gp-insights }
+  VpcId:            { Type: "AWS::EC2::VPC::Id", Description: "Use your default VPC" }
+  SubnetIds:        { Type: "List<AWS::EC2::Subnet::Id>", Description: "Pick 3 subnets in different AZs (Redshift Serverless needs 3)" }
+  GlueSubnetAz:     { Type: "AWS::EC2::AvailabilityZone::Name", Description: "AZ of the FIRST subnet above" }
+  AlertEmail:       { Type: String, Description: "Gets success/failure emails (confirm the subscription email)" }
+  ScheduleCron:     { Type: String, Default: "cron(0 6 * * ? *)", Description: "Daily at 06:00 New York time" }
+  DashboardImageUri: { Type: String, Default: "", Description: "ECR image for the dashboard; leave blank on the first deploy" }
+
+Conditions:
+  HasDashboard: !Not [!Equals [!Ref DashboardImageUri, ""]]
+
+Resources:
+  # ---------------------------------------------------------------- security
+  DataKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "${ProjectName} data encryption key"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - { Sid: Root, Effect: Allow, Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }, Action: "kms:*", Resource: "*" }
+
+  # ---------------------------------------------------------------- storage
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-lake-${AWS::AccountId}"
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms", KMSMasterKeyID: !Ref DataKey }
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-old-raw-versions, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 30 } }
+
+  # The artifact bucket (code, config, CSV landing) is created by scripts/01 before this stack,
+  # because the stack itself reads the state machine definition from it.
+
+  # ---------------------------------------------------------------- network
+  GlueSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Glue ENIs (self-referencing rule required by Glue)
+      VpcId: !Ref VpcId
+  GlueSGSelf:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: { GroupId: !Ref GlueSG, IpProtocol: "-1", SourceSecurityGroupId: !Ref GlueSG }
+
+  SqlServerSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SQL Server - reachable from the Glue jobs only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 1433, ToPort: 1433, SourceSecurityGroupId: !Ref GlueSG }
+
+  RedshiftSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Redshift Serverless - no public access (dashboard uses the Data API)
+      VpcId: !Ref VpcId
+
+  S3Endpoint:  # lets the Glue job that runs inside the VPC reach S3 privately
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds: [ !GetAtt RouteTableLookup.RouteTableId ]
+
+  # Glue jobs that talk to SQL Server run inside the VPC with no internet route, so they
+  # reach Glue, Secrets Manager and CloudWatch Logs through private endpoints.
+  EndpointSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTPS from Glue to private AWS endpoints
+      VpcId: !Ref VpcId
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref GlueSG }]
+  SecretsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref VpcId, VpcEndpointType: Interface, PrivateDnsEnabled: true, ServiceName: !Sub "com.amazonaws.${AWS::Region}.secretsmanager", SubnetIds: [!Select [0, !Ref SubnetIds]], SecurityGroupIds: [!Ref EndpointSG] }
+  GlueEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref VpcId, VpcEndpointType: Interface, PrivateDnsEnabled: true, ServiceName: !Sub "com.amazonaws.${AWS::Region}.glue", SubnetIds: [!Select [0, !Ref SubnetIds]], SecurityGroupIds: [!Ref EndpointSG] }
+  LogsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref VpcId, VpcEndpointType: Interface, PrivateDnsEnabled: true, ServiceName: !Sub "com.amazonaws.${AWS::Region}.logs", SubnetIds: [!Select [0, !Ref SubnetIds]], SecurityGroupIds: [!Ref EndpointSG] }
+
+  # Small helper: finds the main route table of the VPC for the S3 endpoint
+  RouteTableLookupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [ "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" ]
+      Policies:
+        - PolicyName: describe
+          PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Action: "ec2:DescribeRouteTables", Resource: "*" }] }
+  RouteTableLookupFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt RouteTableLookupRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import boto3, cfnresponse
+          def handler(e, c):
+              try:
+                  if e["RequestType"] == "Delete":
+                      return cfnresponse.send(e, c, cfnresponse.SUCCESS, {})
+                  rts = boto3.client("ec2").describe_route_tables(Filters=[
+                      {"Name": "vpc-id", "Values": [e["ResourceProperties"]["VpcId"]]},
+                      {"Name": "association.main", "Values": ["true"]}])["RouteTables"]
+                  cfnresponse.send(e, c, cfnresponse.SUCCESS, {"RouteTableId": rts[0]["RouteTableId"]})
+              except Exception as ex:
+                  cfnresponse.send(e, c, cfnresponse.FAILED, {"Error": str(ex)})
+  RouteTableLookup:
+    Type: Custom::RouteTableLookup
+    Properties: { ServiceToken: !GetAtt RouteTableLookupFn.Arn, VpcId: !Ref VpcId }
+
+  # ---------------------------------------------------------------- source: SQL Server Express (free edition, no license)
+  SqlServerSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: { DBSubnetGroupDescription: source db, SubnetIds: !Ref SubnetIds }
+  SqlServer:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: sqlserver-ex
+      LicenseModel: license-included
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: "20"
+      MasterUsername: gpadmin
+      ManageMasterUserPassword: true    # RDS generates the password and keeps it in Secrets Manager
+      MasterUserSecret: { KmsKeyId: !Ref DataKey }
+      StorageEncrypted: false   # Express edition on micro classes cannot encrypt storage; data in transit is TLS
+      PubliclyAccessible: false # private: only the Glue jobs can reach it
+      DBSubnetGroupName: !Ref SqlServerSubnets
+      VPCSecurityGroups: [ !Ref SqlServerSG ]
+      BackupRetentionPeriod: 1
+
+  SqlServerConnection:
+    Type: AWS::Glue::Connection
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      ConnectionInput:
+        Name: !Sub "${ProjectName}-sqlserver"
+        ConnectionType: JDBC
+        ConnectionProperties:
+          JDBC_CONNECTION_URL: !Sub "jdbc:sqlserver://${SqlServer.Endpoint.Address}:1433;databaseName=GlobalPartners"
+          SECRET_ID: !GetAtt SqlServer.MasterUserSecret.SecretArn
+          JDBC_ENFORCE_SSL: "false"
+        PhysicalConnectionRequirements:
+          SubnetId: !Select [0, !Ref SubnetIds]
+          AvailabilityZone: !Ref GlueSubnetAz
+          SecurityGroupIdList: [ !Ref GlueSG ]
+
+  # ---------------------------------------------------------------- warehouse: Redshift Serverless
+  RedshiftRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: [redshift.amazonaws.com, redshift-serverless.amazonaws.com] }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: read-gold
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["s3:GetObject", "s3:ListBucket"], Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/gold/*"] }
+              - { Effect: Allow, Action: ["kms:Decrypt"], Resource: !GetAtt DataKey.Arn }
+  Namespace:
+    Type: AWS::RedshiftServerless::Namespace
+    Properties:
+      NamespaceName: !Ref ProjectName
+      DbName: dev
+      ManageAdminPassword: true          # admin password generated and kept in Secrets Manager
+      AdminUsername: admin
+      KmsKeyId: !Ref DataKey
+      IamRoles: [ !GetAtt RedshiftRole.Arn ]
+      DefaultIamRoleArn: !GetAtt RedshiftRole.Arn
+  Workgroup:
+    Type: AWS::RedshiftServerless::Workgroup
+    Properties:
+      WorkgroupName: !Ref ProjectName
+      NamespaceName: !Ref Namespace
+      BaseCapacity: 8                    # smallest size; billed per second only while queries run
+      PubliclyAccessible: false
+      SubnetIds: !Ref SubnetIds
+      SecurityGroupIds: [ !Ref RedshiftSG ]
+
+  # ---------------------------------------------------------------- Glue jobs
+  GlueRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: glue.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [ "arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole" ]
+      Policies:
+        - PolicyName: pipeline
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
+                Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*", !Sub "arn:aws:s3:::${ProjectName}-artifacts-${AWS::AccountId}", !Sub "arn:aws:s3:::${ProjectName}-artifacts-${AWS::AccountId}/*"]
+              - { Effect: Allow, Action: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"], Resource: !GetAtt DataKey.Arn }
+              - { Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !GetAtt SqlServer.MasterUserSecret.SecretArn }
+              - Effect: Allow
+                Action: ["redshift-data:BatchExecuteStatement", "redshift-data:ExecuteStatement", "redshift-data:DescribeStatement"]
+                Resource: "*"
+              - { Effect: Allow, Action: ["redshift-serverless:GetCredentials"], Resource: !GetAtt Workgroup.Workgroup.WorkgroupArn }
+
+  SeedJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-00-seed-sqlserver"
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 60
+      Connections: { Connections: [ !Ref SqlServerConnection ] }
+      Command: { Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/glue_jobs/job_00_seed_sqlserver.py" }
+      DefaultArguments:
+        "--mode": initial
+        "--bucket": !Sub "${ProjectName}-artifacts-${AWS::AccountId}"
+        "--connection_name": !Ref SqlServerConnection
+        "--database": GlobalPartners
+        "--new_orders": "25"
+
+  IngestJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-01-ingest"
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 60
+      Connections: { Connections: [ !Ref SqlServerConnection ] }
+      Command: { Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/glue_jobs/job_01_ingest_sqlserver_to_raw.py" }
+      DefaultArguments:
+        "--bucket": !Ref DataBucket
+        "--connection_name": !Ref SqlServerConnection
+        "--database": GlobalPartners
+        "--load_mode": incremental
+        "--lookback_days": "2"
+        "--process_date": "1900-01-01"
+
+  SilverJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-02-silver"
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 60
+      Command: { Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/glue_jobs/job_02_raw_to_silver.py" }
+      DefaultArguments:
+        "--bucket": !Ref DataBucket
+        "--config_s3_uri": !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/config/pipeline_config.json"
+        "--max_quarantine_pct": "5"
+        "--extra-py-files": !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/lib/gp_pipeline.zip"
+        "--process_date": "1900-01-01"
+        "--enable-continuous-cloudwatch-log": "true"
+
+  GoldJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-03-gold"
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 60
+      Command: { Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/glue_jobs/job_03_silver_to_gold.py" }
+      DefaultArguments:
+        "--bucket": !Ref DataBucket
+        "--config_s3_uri": !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/config/pipeline_config.json"
+        "--extra-py-files": !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/lib/gp_pipeline.zip"
+        "--process_date": "1900-01-01"
+        "--enable-continuous-cloudwatch-log": "true"
+
+  LoadJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub "${ProjectName}-04-load-redshift"
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"        # Spark job type only for its recent boto3 (Redshift Serverless Data API)
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 60
+      Command: { Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${ProjectName}-artifacts-${AWS::AccountId}/glue_jobs/job_04_load_redshift.py" }
+      DefaultArguments:
+        "--bucket": !Ref DataBucket
+        "--workgroup": !Ref ProjectName
+        "--database": dev
+        "--iam_role_arn": !GetAtt RedshiftRole.Arn
+        "--process_date": "1900-01-01"
+
+  # ---------------------------------------------------------------- orchestration + alerts
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      KmsMasterKeyId: alias/aws/sns
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }]
+
+  StatesRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: states.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: run
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["glue:StartJobRun", "glue:GetJobRun", "glue:GetJobRuns", "glue:BatchStopJobRun"], Resource: "*" }
+              - { Effect: Allow, Action: "sns:Publish", Resource: !Ref AlertTopic }
+
+  Pipeline:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: !Sub "${ProjectName}-daily"
+      RoleArn: !GetAtt StatesRole.Arn
+      DefinitionS3Location: { Bucket: !Sub "${ProjectName}-artifacts-${AWS::AccountId}", Key: orchestration/state_machine.asl.json }
+      DefinitionSubstitutions:
+        IngestJob: !Ref IngestJob
+        SilverJob: !Ref SilverJob
+        GoldJob: !Ref GoldJob
+        LoadJob: !Ref LoadJob
+        AlertTopic: !Ref AlertTopic
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: scheduler.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: start
+          PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Action: "states:StartExecution", Resource: !Ref Pipeline }] }
+  DailySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "${ProjectName}-daily"
+      ScheduleExpression: !Ref ScheduleCron
+      ScheduleExpressionTimezone: America/New_York
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target: { Arn: !Ref Pipeline, RoleArn: !GetAtt SchedulerRole.Arn, Input: "{}" }
+
+  # ---------------------------------------------------------------- dashboard (2nd deploy, once the image exists)
+  # ECS Express Mode: AWS's recommended replacement for App Runner (closed to new customers
+  # since 30 Apr 2026). One resource gives a Fargate service + HTTPS load balancer + autoscaling.
+  DashboardTaskRole:   # always created, so its Redshift grant can be set up before the dashboard exists
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-dashboard-task"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: read-warehouse
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["redshift-data:ExecuteStatement", "redshift-data:DescribeStatement", "redshift-data:GetStatementResult"], Resource: "*" }
+              - { Effect: Allow, Action: ["redshift-serverless:GetCredentials"], Resource: !GetAtt Workgroup.Workgroup.WorkgroupArn }
+  DashboardExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: HasDashboard
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [ "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" ]
+  DashboardInfraRole:
+    Type: AWS::IAM::Role
+    Condition: HasDashboard
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [ "arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices" ]
+  Dashboard:
+    Type: AWS::ECS::ExpressGatewayService
+    Condition: HasDashboard
+    Properties:
+      ServiceName: !Sub "${ProjectName}-dashboard"
+      InfrastructureRoleArn: !GetAtt DashboardInfraRole.Arn
+      ExecutionRoleArn: !GetAtt DashboardExecutionRole.Arn
+      TaskRoleArn: !GetAtt DashboardTaskRole.Arn
+      Cpu: "512"
+      Memory: "1024"
+      HealthCheckPath: /_stcore/health
+      PrimaryContainer:
+        Image: !Ref DashboardImageUri
+        ContainerPort: 8501
+        Environment:
+          - { Name: DATA_SOURCE, Value: redshift }
+          - { Name: REDSHIFT_WORKGROUP, Value: !Ref ProjectName }
+          - { Name: REDSHIFT_DATABASE, Value: dev }
+          - { Name: AWS_REGION, Value: !Ref AWS::Region }
+
+Outputs:
+  DataBucket:        { Value: !Ref DataBucket }
+  SqlServerHost:     { Value: !GetAtt SqlServer.Endpoint.Address, Description: "Connect SSMS here (user gpadmin)" }
+  SqlServerSecretArn: { Value: !GetAtt SqlServer.MasterUserSecret.SecretArn, Description: "Open in Secrets Manager > Retrieve secret value to see the gpadmin password" }
+  StateMachineArn:   { Value: !Ref Pipeline }
+  RedshiftWorkgroup: { Value: !Ref ProjectName }
+  GlueRoleName:      { Value: !Ref GlueRole }
+  SeedJobName:       { Value: !Ref SeedJob }
+  DashboardRoleName: { Value: !Sub "${ProjectName}-dashboard-task" }
+  DashboardUrl:      { Condition: HasDashboard, Value: !GetAtt Dashboard.Endpoint }

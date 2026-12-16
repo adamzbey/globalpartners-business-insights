@@ -1,0 +1,13 @@
+{
+  "business_timezone": "America/New_York",
+  "exclude_app_name_like": "%DEVELOPMENT%",
+  "dedupe_identical_option_rows": true,
+  "rfm_window_months": 12,
+  "churn_at_risk_days": 45,
+  "churn_churned_days": 90,
+  "spend_change_period_days": 90,
+  "clv_high_pct": 0.80,
+  "clv_low_pct": 0.20,
+  "expected_lifespan_years": 2,
+  "discount_window_days": 30
+}

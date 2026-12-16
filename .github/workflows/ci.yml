@@ -1,0 +1,29 @@
+# CI: runs on every push and pull request. Nothing reaches AWS unless this passes.
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/setup-java@v4          # PySpark needs Java
+        with: { distribution: temurin, java-version: "17" }
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check src glue_jobs dashboard local tests --select E,F --ignore E501,E731,E402
+      - name: Unit tests (PySpark logic)
+        run: pytest -q
+      - name: End-to-end run on synthetic data (real data never goes in the repo)
+        run: |
+          python local/make_synthetic_data.py
+          python local/run_local.py
+      - name: Validate CloudFormation + state machine JSON
+        run: |
+          pip install cfn-lint
+          cfn-lint --non-zero-exit-code error infra/cloudformation.yaml
+          python -c "import json; json.load(open('orchestration/state_machine.asl.json'))"

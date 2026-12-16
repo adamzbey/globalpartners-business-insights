@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+<rect width="1600" height="1000" fill="#ffffff"/>
+<text x="800" y="975" text-anchor="middle" font-size="15" fill="#555">GlobalPartners Business Insights — daily batch pipeline on AWS · all transformation logic in PySpark (src/gp_pipeline) · no Snowflake, dbt or new licences</text>
+<rect x="20" y="150" width="1560" height="600" rx="14" fill="none" stroke="#666" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="34" y="172" font-size="14" font-weight="600" fill="#666">AWS account  (us-east-1, one VPC)</text>
+<rect x="565" y="200" width="320" height="510" rx="14" fill="none" stroke="#2e8540" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="579" y="222" font-size="14" font-weight="600" fill="#2e8540">S3 data lake  (SSE-KMS encrypted, versioned)</text>
+<text x="40" y="785" font-size="14" font-weight="600" fill="#2b7a8c">CI/CD</text>
+<text x="40" y="30" font-size="14" font-weight="600" fill="#a63d75">Orchestration &amp; monitoring</text>
+<line x1="1220" y1="465.0" x2="1270" y2="465.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<line x1="1410.0" y1="380" x2="1440.0" y2="120" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<text x="1425.0" y="242.0" text-anchor="middle" font-size="12" fill="#333">HTTPS</text>
+<line x1="270" y1="80.0" x2="320" y2="80.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<line x1="740" y1="80.0" x2="790" y2="80.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<line x1="270" y1="845.0" x2="320" y2="845.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<line x1="620" y1="845.0" x2="670" y2="845.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<text x="645.0" y="837.0" text-anchor="middle" font-size="12" fill="#333">on main</text>
+<line x1="990" y1="845.0" x2="1040" y2="845.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 260 280 L 300 280" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 530 280 L 590 280" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 590 330 L 552 330 L 552 372 L 530 372" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 530 420 L 590 420" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 590 480 L 552 480 L 552 500 L 530 500" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 530 548 L 590 548" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 590 640 L 530 640" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M 415 680 L 415 735 L 905 735 L 905 470 L 940 470" fill="none" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<text x="660.0" y="728.0" text-anchor="middle" font-size="11.5" fill="#333">COPY via Redshift Data API</text>
+<path d="M 330 120 L 330 160 L 282 160 L 282 632" fill="none" stroke="#a63d75" stroke-width="1.8" stroke-dasharray="6 4"/>
+<text x="290" y="178" font-size="11.5" fill="#a63d75">runs each job in order</text>
+<path d="M 282 302 L 300 302" fill="none" stroke="#a63d75" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<path d="M 282 422 L 300 422" fill="none" stroke="#a63d75" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<path d="M 282 542 L 300 542" fill="none" stroke="#a63d75" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<path d="M 282 662 L 300 662" fill="none" stroke="#a63d75" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<rect x="40" y="225" width="220" height="130" rx="10" fill="#fde8d7" stroke="#c2621b" stroke-width="2"/>
+<text x="150.0" y="249" text-anchor="middle" font-size="16" font-weight="700" fill="#222">SQL Server</text>
+<text x="150.0" y="271" text-anchor="middle" font-size="12.5" fill="#333">RDS Express (no licence)</text>
+<text x="150.0" y="289" text-anchor="middle" font-size="12.5" fill="#333">order_items · options · date_dim</text>
+<text x="150.0" y="307" text-anchor="middle" font-size="12.5" fill="#333">read over JDBC + TLS</text>
+<rect x="300" y="225" width="230" height="95" rx="10" fill="#e6dcf5" stroke="#6b46a8" stroke-width="2"/>
+<text x="415.0" y="249" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Glue job 1 · Ingest</text>
+<text x="415.0" y="271" text-anchor="middle" font-size="12.5" fill="#333">PySpark JDBC · incremental</text>
+<text x="415.0" y="289" text-anchor="middle" font-size="12.5" fill="#333">watermark + 2-day lookback</text>
+<rect x="300" y="345" width="230" height="95" rx="10" fill="#e6dcf5" stroke="#6b46a8" stroke-width="2"/>
+<text x="415.0" y="369" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Glue job 2 · Clean</text>
+<text x="415.0" y="391" text-anchor="middle" font-size="12.5" fill="#333">types, dedupe, fix categories</text>
+<text x="415.0" y="409" text-anchor="middle" font-size="12.5" fill="#333">quarantine + DQ gate (fails run)</text>
+<rect x="300" y="465" width="230" height="95" rx="10" fill="#e6dcf5" stroke="#6b46a8" stroke-width="2"/>
+<text x="415.0" y="489" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Glue job 3 · Model</text>
+<text x="415.0" y="511" text-anchor="middle" font-size="12.5" fill="#333">star schema · CLV daily</text>
+<text x="415.0" y="529" text-anchor="middle" font-size="12.5" fill="#333">RFM · churn · 6 metric sets</text>
+<rect x="300" y="585" width="230" height="95" rx="10" fill="#e6dcf5" stroke="#6b46a8" stroke-width="2"/>
+<text x="415.0" y="609" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Glue job 4 · Load</text>
+<text x="415.0" y="631" text-anchor="middle" font-size="12.5" fill="#333">COPY Parquet → Redshift</text>
+<text x="415.0" y="649" text-anchor="middle" font-size="12.5" fill="#333">one transaction · then watermark</text>
+<rect x="590" y="235" width="270" height="110" rx="10" fill="#dcefe3" stroke="#2e8540" stroke-width="2"/>
+<text x="725.0" y="259" text-anchor="middle" font-size="16" font-weight="700" fill="#222">raw/</text>
+<text x="725.0" y="281" text-anchor="middle" font-size="12.5" fill="#333">exact copy as text</text>
+<text x="725.0" y="299" text-anchor="middle" font-size="12.5" fill="#333">Parquet, by ingest_date</text>
+<rect x="590" y="385" width="270" height="110" rx="10" fill="#dcefe3" stroke="#2e8540" stroke-width="2"/>
+<text x="725.0" y="409" text-anchor="middle" font-size="16" font-weight="700" fill="#222">silver/</text>
+<text x="725.0" y="431" text-anchor="middle" font-size="12.5" fill="#333">typed + cleaned</text>
+<text x="725.0" y="449" text-anchor="middle" font-size="12.5" fill="#333">quarantine · dq_summary</text>
+<rect x="590" y="535" width="270" height="150" rx="10" fill="#dcefe3" stroke="#2e8540" stroke-width="2"/>
+<text x="725.0" y="559" text-anchor="middle" font-size="16" font-weight="700" fill="#222">gold/</text>
+<text x="725.0" y="581" text-anchor="middle" font-size="12.5" fill="#333">dim_date · dim_restaurant · dim_item</text>
+<text x="725.0" y="599" text-anchor="middle" font-size="12.5" fill="#333">fact_order(_line)</text>
+<text x="725.0" y="617" text-anchor="middle" font-size="12.5" fill="#333">fact_customer_ltv_history</text>
+<text x="725.0" y="635" text-anchor="middle" font-size="12.5" fill="#333">agg_customer_snapshot + 9 agg tables</text>
+<rect x="940" y="380" width="280" height="170" rx="10" fill="#dbe8f7" stroke="#2463a8" stroke-width="2"/>
+<text x="1080.0" y="404" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Redshift Serverless</text>
+<text x="1080.0" y="426" text-anchor="middle" font-size="12.5" fill="#333">gold schema (star)</text>
+<text x="1080.0" y="444" text-anchor="middle" font-size="12.5" fill="#333">v_customer_ltv_daily</text>
+<text x="1080.0" y="462" text-anchor="middle" font-size="12.5" fill="#333">v_customer_current</text>
+<text x="1080.0" y="480" text-anchor="middle" font-size="12.5" fill="#333">DIST/SORT keys · KMS</text>
+<rect x="1270" y="380" width="280" height="170" rx="10" fill="#fff2cc" stroke="#b8860b" stroke-width="2"/>
+<text x="1410.0" y="404" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Streamlit dashboard</text>
+<text x="1410.0" y="426" text-anchor="middle" font-size="12.5" fill="#333">ECS Express Mode (Fargate + HTTPS ALB)</text>
+<text x="1410.0" y="444" text-anchor="middle" font-size="12.5" fill="#333">reads via Redshift Data API (IAM)</text>
+<text x="1410.0" y="462" text-anchor="middle" font-size="12.5" fill="#333">7 pages: CLV · RFM · Churn · Sales</text>
+<text x="1410.0" y="480" text-anchor="middle" font-size="12.5" fill="#333">Loyalty · Locations · Discounts</text>
+<rect x="1330" y="40" width="220" height="80" rx="10" fill="#fff2cc" stroke="#b8860b" stroke-width="2"/>
+<text x="1440.0" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Business users</text>
+<text x="1440.0" y="86" text-anchor="middle" font-size="12.5" fill="#333">marketing · ops · leadership</text>
+<rect x="40" y="40" width="230" height="80" rx="10" fill="#f3e1ec" stroke="#a63d75" stroke-width="2"/>
+<text x="155.0" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#222">EventBridge Scheduler</text>
+<text x="155.0" y="86" text-anchor="middle" font-size="12.5" fill="#333">daily 06:00 America/New_York</text>
+<rect x="320" y="40" width="420" height="80" rx="10" fill="#f3e1ec" stroke="#a63d75" stroke-width="2"/>
+<text x="530.0" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Step Functions state machine</text>
+<text x="530.0" y="86" text-anchor="middle" font-size="12.5" fill="#333">Ingest → Clean → Model → Load · retry ×2-3 with backoff</text>
+<text x="530.0" y="104" text-anchor="middle" font-size="12.5" fill="#333">re-run any day: {&quot;process_date&quot;: &quot;YYYY-MM-DD&quot;}</text>
+<rect x="790" y="40" width="230" height="80" rx="10" fill="#f3e1ec" stroke="#a63d75" stroke-width="2"/>
+<text x="905.0" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#222">SNS email alerts</text>
+<text x="905.0" y="86" text-anchor="middle" font-size="12.5" fill="#333">success · failure + re-run hint</text>
+<rect x="1060" y="40" width="230" height="80" rx="10" fill="#f3e1ec" stroke="#a63d75" stroke-width="2"/>
+<text x="1175.0" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#222">CloudWatch</text>
+<text x="1175.0" y="86" text-anchor="middle" font-size="12.5" fill="#333">Glue logs · state machine history</text>
+<rect x="940" y="600" width="190" height="100" rx="10" fill="#eeeeee" stroke="#666" stroke-width="2"/>
+<text x="1035.0" y="624" text-anchor="middle" font-size="16" font-weight="700" fill="#222">KMS key</text>
+<text x="1035.0" y="646" text-anchor="middle" font-size="12.5" fill="#333">S3 · Redshift · secrets</text>
+<rect x="1150" y="600" width="200" height="100" rx="10" fill="#eeeeee" stroke="#666" stroke-width="2"/>
+<text x="1250.0" y="624" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Secrets Manager</text>
+<text x="1250.0" y="646" text-anchor="middle" font-size="12.5" fill="#333">SQL Server password</text>
+<text x="1250.0" y="664" text-anchor="middle" font-size="12.5" fill="#333">(RDS-managed, used by Glue)</text>
+<rect x="1370" y="600" width="180" height="100" rx="10" fill="#eeeeee" stroke="#666" stroke-width="2"/>
+<text x="1460.0" y="624" text-anchor="middle" font-size="16" font-weight="700" fill="#222">VPC + S3 endpoint</text>
+<text x="1460.0" y="646" text-anchor="middle" font-size="12.5" fill="#333">private SQL Server</text>
+<text x="1460.0" y="664" text-anchor="middle" font-size="12.5" fill="#333">and Redshift</text>
+<rect x="40" y="800" width="230" height="90" rx="10" fill="#e3f1f5" stroke="#2b7a8c" stroke-width="2"/>
+<text x="155.0" y="824" text-anchor="middle" font-size="16" font-weight="700" fill="#222">GitHub repo</text>
+<text x="155.0" y="846" text-anchor="middle" font-size="12.5" fill="#333">code · config · SQL · tests</text>
+<rect x="320" y="800" width="300" height="90" rx="10" fill="#e3f1f5" stroke="#2b7a8c" stroke-width="2"/>
+<text x="470.0" y="824" text-anchor="middle" font-size="16" font-weight="700" fill="#222">GitHub Actions: CI</text>
+<text x="470.0" y="846" text-anchor="middle" font-size="12.5" fill="#333">ruff · pytest (PySpark) · end-to-end</text>
+<text x="470.0" y="864" text-anchor="middle" font-size="12.5" fill="#333">sample run · cfn-lint</text>
+<rect x="670" y="800" width="320" height="90" rx="10" fill="#e3f1f5" stroke="#2b7a8c" stroke-width="2"/>
+<text x="830.0" y="824" text-anchor="middle" font-size="16" font-weight="700" fill="#222">GitHub Actions: CD (OIDC)</text>
+<text x="830.0" y="846" text-anchor="middle" font-size="12.5" fill="#333">upload scripts + gp_pipeline.zip → S3</text>
+<text x="830.0" y="864" text-anchor="middle" font-size="12.5" fill="#333">build image → ECR · deploy CloudFormation</text>
+<rect x="1040" y="800" width="260" height="90" rx="10" fill="#e3f1f5" stroke="#2b7a8c" stroke-width="2"/>
+<text x="1170.0" y="824" text-anchor="middle" font-size="16" font-weight="700" fill="#222">CloudFormation</text>
+<text x="1170.0" y="846" text-anchor="middle" font-size="12.5" fill="#333">whole stack as code</text>
+<text x="1170.0" y="864" text-anchor="middle" font-size="12.5" fill="#333">(infra/cloudformation.yaml)</text>
+</svg>

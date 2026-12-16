@@ -1,0 +1,6 @@
+pyspark==3.5.1
+pytest>=8
+pandas>=2.0
+pyarrow>=14
+ruff>=0.5
+-r dashboard/requirements.txt

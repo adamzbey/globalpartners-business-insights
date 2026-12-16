@@ -1,0 +1,54 @@
+# CD: after CI passes on main, ship the new code to AWS.
+# One-time setup: scripts/06_github_cicd.sh creates the AWS role this assumes (GitHub OIDC, no stored keys),
+# then add repo secret AWS_DEPLOY_ROLE_ARN and repo variable AWS_REGION.
+name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PROJECT: gp-insights
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload Glue jobs, shared PySpark library, config and state machine
+        run: |
+          ACCT=$(aws sts get-caller-identity --query Account --output text)
+          echo "ACCT=$ACCT" >> $GITHUB_ENV
+          ART=${PROJECT}-artifacts-${ACCT} bash scripts/upload_code.sh
+
+      - name: Build and push the dashboard image
+        id: img
+        run: |
+          REPO=${PROJECT}-dashboard
+          REG=${ACCT}.dkr.ecr.${AWS_REGION}.amazonaws.com
+          aws ecr describe-repositories --repository-names $REPO >/dev/null 2>&1 || \
+            aws ecr create-repository --repository-name $REPO --image-scanning-configuration scanOnPush=true >/dev/null
+          aws ecr get-login-password | docker login --username AWS --password-stdin $REG
+          docker build -t $REG/$REPO:${GITHUB_SHA::7} dashboard
+          docker push $REG/$REPO:${GITHUB_SHA::7}
+          echo "uri=$REG/$REPO:${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Update the CloudFormation stack (other parameters keep their current values)
+        run: |
+          aws cloudformation deploy --stack-name $PROJECT --template-file infra/cloudformation.yaml \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+            --parameter-overrides DashboardImageUri=${{ steps.img.outputs.uri }}
+          aws cloudformation describe-stacks --stack-name $PROJECT --query "Stacks[0].Outputs[?OutputKey=='DashboardUrl'].OutputValue" --output text

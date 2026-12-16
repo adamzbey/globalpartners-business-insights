@@ -1,0 +1,173 @@
+{
+  "Comment": "GlobalPartners daily batch: ingest -> silver -> gold -> Redshift. Retries each step, alerts on failure. Re-run any day by starting an execution with {\"process_date\": \"YYYY-MM-DD\"}.",
+  "StartAt": "Defaults",
+  "States": {
+    "Defaults": {
+      "Type": "Pass",
+      "Comment": "Default: today's date, incremental load. Values in the execution input win.",
+      "Parameters": {
+        "process_date.$": "States.ArrayGetItem(States.StringSplit($$.Execution.StartTime, 'T'), 0)",
+        "load_mode": "incremental"
+      },
+      "ResultPath": "$.defaults",
+      "Next": "MergeInput"
+    },
+    "MergeInput": {
+      "Type": "Pass",
+      "Parameters": {
+        "cfg.$": "States.JsonMerge($.defaults, $, false)"
+      },
+      "OutputPath": "$.cfg",
+      "Next": "Ingest"
+    },
+    "Ingest": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${IngestJob}",
+        "Arguments": {
+          "--process_date.$": "$.process_date",
+          "--load_mode.$": "$.load_mode"
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 120,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "RawToSilver"
+    },
+    "RawToSilver": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${SilverJob}",
+        "Arguments": {
+          "--process_date.$": "$.process_date"
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 120,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "SilverToGold"
+    },
+    "SilverToGold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${GoldJob}",
+        "Arguments": {
+          "--process_date.$": "$.process_date"
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 120,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "LoadRedshift"
+    },
+    "LoadRedshift": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${LoadJob}",
+        "Arguments": {
+          "--process_date.$": "$.process_date"
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 60,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Next": "NotifySuccess"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${AlertTopic}",
+        "Subject": "GlobalPartners pipeline succeeded",
+        "Message.$": "States.Format('Daily load finished for {}.', $.process_date)"
+      },
+      "End": true
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${AlertTopic}",
+        "Subject": "GlobalPartners pipeline FAILED",
+        "Message.$": "States.Format('Run for {} failed after retries. Fix the cause, then re-run with input {\"process_date\": \"{}\"}. Error: {}', $.process_date, $.process_date, $.error.Cause)"
+      },
+      "Next": "Failed"
+    },
+    "Failed": {
+      "Type": "Fail",
+      "Error": "PipelineFailed"
+    }
+  }
+}
