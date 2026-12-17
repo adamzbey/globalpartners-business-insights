@@ -9,6 +9,7 @@ Parameters:
   RouteTableId:
     Type: String
     Description: Main route table of the VPC, for the private S3 endpoint (02_deploy_stack.sh looks it up)
+  VpcCidr:          { Type: String, Default: "172.31.0.0/16", Description: "CIDR of the VPC (default VPC is 172.31.0.0/16)" }
   ProjectName:      { Type: String, Default: gp-insights }
   VpcId:            { Type: "AWS::EC2::VPC::Id", Description: "Use your default VPC" }
   SubnetIds:        { Type: "List<AWS::EC2::Subnet::Id>", Description: "Pick 3 subnets in different AZs (Redshift Serverless needs 3)" }
@@ -89,7 +90,11 @@ Resources:
     Properties:
       GroupDescription: HTTPS from Glue to private AWS endpoints
       VpcId: !Ref VpcId
-      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref GlueSG }]
+      # The endpoints use private DNS, so EVERYTHING in the VPC (including the dashboard task's
+      # CloudWatch Logs traffic) resolves to them: allow HTTPS from the whole VPC, not just Glue.
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref GlueSG }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref VpcCidr, Description: AWS endpoints from inside the VPC }
   SecretsEndpoint:
     Type: AWS::EC2::VPCEndpoint
     Properties: { VpcId: !Ref VpcId, VpcEndpointType: Interface, PrivateDnsEnabled: true, ServiceName: !Sub "com.amazonaws.${AWS::Region}.secretsmanager", SubnetIds: [!Select [0, !Ref SubnetIds]], SecurityGroupIds: [!Ref EndpointSG] }
