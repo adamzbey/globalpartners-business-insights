@@ -40,7 +40,7 @@ def _redshift_query(sql):
             break
     df = pd.DataFrame(rows, columns=cols)
     for c in df.columns:  # Data API returns DECIMAL columns as strings
-        if df[c].dtype == object and not c.endswith(("_id", "_date", "_name", "_label", "_key")):
+        if not pd.api.types.is_numeric_dtype(df[c]) and not c.endswith(("_id", "_date", "_name", "_label", "_key")):
             num = pd.to_numeric(df[c], errors="coerce")
             if num.notna().sum() == df[c].notna().sum():
                 df[c] = num
