@@ -383,7 +383,7 @@ Resources:
       ExecutionRoleArn: !GetAtt DashboardExecutionRole.Arn
       TaskRoleArn: !GetAtt DashboardTaskRole.Arn
       Cpu: "512"
-      Memory: "1024"
+      Memory: "2048"   # 1 GB ran out of memory when "Refresh data" reloaded every table
       HealthCheckPath: /_stcore/health
       PrimaryContainer:
         Image: !Ref DashboardImageUri
