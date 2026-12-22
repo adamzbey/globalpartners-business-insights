@@ -58,7 +58,18 @@ def money(x):
     return f"${x:,.0f}" if abs(x) >= 1000 else f"${x:,.2f}"
 
 
+def short_id(user_id):
+    """Customer IDs are shown shortened on screen; the CSV exports keep the full ID."""
+    return f"…{user_id[-6:]}"
+
+
+def mask_ids(df):
+    return df.assign(user_id=df.user_id.map(short_id)).rename(columns={"user_id": "customer"})
+
+
 st.sidebar.title("GlobalPartners")
+if st.sidebar.button("Refresh data", help="Data is cached for an hour; click after a new pipeline run"):
+    st.cache_data.clear()
 labels = load("dim_restaurant").set_index("restaurant_id")["restaurant_label"].to_dict()
 snap_all = load("agg_customer_snapshot")
 snap_all["as_of_date"] = pd.to_datetime(snap_all["as_of_date"])
@@ -110,22 +121,23 @@ if page == "Customer Lifetime Value":
     hist = load("fact_customer_ltv_history")
     hist["valid_from"] = pd.to_datetime(hist["valid_from"])
     top_users = snap.sort_values("lifetime_value", ascending=False).user_id.head(200).tolist()
-    picks = st.multiselect("Customers (top 200 by CLV listed; type to search)", top_users, default=top_users[:3])
+    picks = st.multiselect("Customers (top 200 by CLV listed; type to search)", top_users, default=top_users[:3],
+                           format_func=short_id)
     if picks:
         rows = []
         for u in picks:
             h = hist[hist.user_id == u].sort_values("valid_from")
             days = pd.date_range(h.valid_from.min(), as_of, freq="D")
             s = h.set_index("valid_from")["cumulative_ltv"].astype(float).reindex(days).ffill()
-            rows.append(pd.DataFrame({"date": days, "CLV": s.values, "customer": u[-6:]}))
+            rows.append(pd.DataFrame({"date": days, "CLV": s.values, "customer": short_id(u)}))
         st.plotly_chart(px.line(pd.concat(rows), x="date", y="CLV", color="customer", line_shape="hv",
                                 title="Daily CLV per customer (step = an order)"), width="stretch")
     tot = hist.groupby("valid_from")["day_revenue"].sum().astype(float).cumsum().reset_index()
     st.plotly_chart(px.area(tot, x="valid_from", y="day_revenue", title="Total customer lifetime value, all known customers",
                             labels={"valid_from": "date", "day_revenue": "cumulative CLV"}), width="stretch")
     with st.expander("Top 25 customers"):
-        st.dataframe(snap.sort_values("lifetime_value", ascending=False).head(25)[
-            ["user_id", "lifetime_value", "projected_clv", "lifetime_orders", "avg_order_value", "first_order_date",
+        st.dataframe(mask_ids(snap.sort_values("lifetime_value", ascending=False).head(25))[
+            ["customer", "lifetime_value", "projected_clv", "lifetime_orders", "avg_order_value", "first_order_date",
              "last_order_date", "clv_tier", "rfm_segment", "is_loyalty_member"]], width="stretch")
 
 elif page == "Customer Segmentation":
@@ -164,7 +176,7 @@ elif page == "Churn Risk Indicators":
                           title="Average gap between orders (repeat customers)"), width="stretch")
     st.subheader("Re-engagement list: at-risk customers, highest value first")
     alert = snap[(snap.status == "At Risk")].sort_values("lifetime_value", ascending=False)
-    st.dataframe(alert[["user_id", "days_since_last_order", "avg_days_between_orders", "spend_change_pct",
+    st.dataframe(mask_ids(alert)[["customer", "days_since_last_order", "avg_days_between_orders", "spend_change_pct",
                         "lifetime_value", "lifetime_orders", "clv_tier", "is_loyalty_member"]].head(200), width="stretch")
     st.download_button("Download at-risk list (CSV)", alert.to_csv(index=False), "at_risk_customers.csv")
 
